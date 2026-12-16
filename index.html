@@ -1,0 +1,643 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#0c0e13">
+<title>打呼偵測</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<!--
+  打呼偵測小工具（單一檔案）
+  - AI 模型：Google YAMNet（MediaPipe Audio Classifier），在手機瀏覽器內執行，聲音不會上傳
+  - 資料：每晚統計與錄音片段存在這支手機的 IndexedDB；設定存在 localStorage
+  - 要用 HTTPS 網址打開（例如 GitHub Pages），麥克風才會被允許
+-->
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f5f3ee,#0c0e13);--panel:light-dark(#ffffff,#161a23);--ink:light-dark(#15171d,#ece9e2);--mute:light-dark(#5d6170,#9a9fae);--line:light-dark(#e2ded5,#262b37);--acc:#ff6a4d;--acc2:light-dark(#6b5cff,#a89cff);--ok:light-dark(#18885a,#4fd39a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip;-webkit-tap-highlight-color:transparent}
+h1,h2,h3{line-height:1.1;margin:0}
+button,input,select{font:inherit;color:inherit}
+button{cursor:pointer;min-height:44px;border-radius:12px;border:1px solid var(--line);background:var(--panel);padding:0 16px}
+button:focus-visible,input:focus-visible,select:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+.num{font-variant-numeric:tabular-nums}
+.wrap{max-width:720px;margin:0 auto;padding:0 18px}
+[hidden]{display:none!important}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<!-- ===================== 首頁 ===================== -->
+<style>
+#home header{padding:22px 0 6px;display:flex;justify-content:space-between;align-items:baseline;gap:12px}
+#home h1{font-size:clamp(32px,8vw,46px);font-weight:900;letter-spacing:.02em}
+#home header small{color:var(--mute)}
+.hero{display:grid;place-items:center;padding:18px 0 8px}
+.go{position:relative;width:min(72vw,290px);aspect-ratio:1;border-radius:50%;border:0;background:radial-gradient(circle at 35% 30%,#ff8b73,var(--acc) 55%,#d9442b);color:#fff;font-size:24px;font-weight:700;box-shadow:0 18px 50px -12px #ff6a4d88;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:0}
+.go span{display:block;font-size:15px;font-weight:500;opacity:.9;margin-top:4px}
+.go::before,.go::after{content:"";position:absolute;inset:-14px;border-radius:50%;border:2px solid #ff6a4d55;animation:ring 3.2s ease-out infinite}
+.go::after{animation-delay:1.6s}
+@keyframes ring{from{transform:scale(.92);opacity:1}to{transform:scale(1.18);opacity:0}}
+.trial{margin-top:22px;background:transparent;border-color:transparent;color:var(--mute);text-decoration:underline;text-underline-offset:4px}
+#loadmsg{color:var(--mute);text-align:center;min-height:1.6em;margin:4px 0 0}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px 18px;margin:14px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:14px}
+.row b{font-size:18px}
+.sub{color:var(--mute);font-size:14px;margin:4px 0 0}
+.sw{appearance:none;width:58px;height:34px;border-radius:20px;background:var(--line);position:relative;flex:none;cursor:pointer;transition:background .2s;margin:0}
+.sw::after{content:"";position:absolute;top:4px;left:4px;width:26px;height:26px;border-radius:50%;background:#fff;box-shadow:0 1px 3px #0005;transition:transform .2s}
+.sw:checked{background:var(--acc)}.sw:checked::after{transform:translateX(24px)}
+details.card summary{cursor:pointer;font-weight:700;min-height:28px;list-style-position:inside}
+.set{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 12px;align-items:center;margin-top:14px}
+.set label{font-size:15px}
+.set select{min-height:44px;font-size:16px;border-radius:10px;border:1px solid var(--line);background:var(--bg);padding:0 10px}
+.set input[type=range]{grid-column:1/-1;width:100%;accent-color:var(--acc);height:32px}
+.set .hint{grid-column:1/-1;color:var(--mute);font-size:13px;margin:-4px 0 6px}
+#history h2,#tips h2{font-size:20px;margin:26px 0 8px}
+.night{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:4px 12px;align-items:center;padding:12px 0;border-top:1px solid var(--line)}
+.night button.open{all:unset;cursor:pointer;display:block;min-height:44px}
+.night .d{font-weight:700}
+.night .m{color:var(--mute);font-size:14px}
+.pct{font-weight:900;font-size:22px;color:var(--acc)}
+.empty{color:var(--mute)}
+#tips ul{margin:0;padding-left:20px;color:var(--mute)}
+#tips li{margin:6px 0}
+.foot{color:var(--mute);font-size:13px;padding:24px 0 40px}
+</style>
+<main id="home" class="wrap">
+  <header><h1>打呼偵測</h1><small>聲音只在這支手機處理</small></header>
+  <section class="hero">
+    <button class="go" id="btnStart">開始今晚監測<span>放床頭、插上充電</span></button>
+    <button class="trial" id="btnTrial">先試聽：看看 AI 聽到什麼（不存檔）</button>
+    <p id="loadmsg" role="status"></p>
+  </section>
+
+  <section class="card">
+    <div class="row">
+      <div><b>打呼提醒</b><p class="sub" id="alertSum"></p></div>
+      <input type="checkbox" class="sw" id="alertOn" aria-label="打呼提醒開關">
+    </div>
+  </section>
+
+  <details class="card" id="settings">
+    <summary>偵測與提醒設定</summary>
+    <div class="set">
+      <label for="sens">偵測靈敏度</label><output id="sensOut" class="num"></output>
+      <input type="range" id="sens" min="0.1" max="0.6" step="0.05">
+      <p class="hint">往左越敏感（較不會漏抓，但較容易把雜音當打呼）。可先用「試聽」對著手機假裝打呼來調整。</p>
+      <label for="alertAfter">連續打呼多久才提醒</label>
+      <select id="alertAfter"><option value="10">10 秒</option><option value="20">20 秒</option><option value="30">30 秒</option><option value="60">1 分鐘</option></select>
+      <label for="mode">提醒方式</label>
+      <select id="mode"><option value="vibrate">震動</option><option value="sound">聲音</option><option value="both">震動＋聲音</option></select>
+      <label for="loud">提醒音量</label>
+      <select id="loud"><option value="0">輕聲（換個姿勢）</option><option value="1">大聲（叫醒）</option></select>
+      <label for="delay">開始後幾分鐘才啟用提醒</label>
+      <select id="delay"><option value="0">立即</option><option value="10">10 分鐘</option><option value="20">20 分鐘</option><option value="30">30 分鐘</option><option value="60">1 小時</option></select>
+      <p class="hint">讓你先睡著，避免剛躺下就被吵醒。</p>
+      <label for="cooldown">兩次提醒至少間隔</label>
+      <select id="cooldown"><option value="2">2 分鐘</option><option value="3">3 分鐘</option><option value="5">5 分鐘</option><option value="10">10 分鐘</option></select>
+      <label for="clips">自動錄下打呼片段</label>
+      <input type="checkbox" class="sw" id="clips" aria-label="自動錄下打呼片段">
+      <p class="hint">每晚最多 40 段打呼（每段約 6–12 秒，至少隔 2 分鐘一段）＋20 段長停頓。</p>
+    </div>
+  </details>
+
+  <section id="history">
+    <h2>過去的夜晚</h2>
+    <div id="nights"></div>
+  </section>
+
+  <section id="tips">
+    <h2>擺放小提醒</h2>
+    <ul>
+      <li>手機放床頭、離嘴巴約 30–100 公分，麥克風（通常在底部）不要被枕頭或被子蓋住。</li>
+      <li>一定要插充電。畫面會保持亮著但自動調暗，整晚不能鎖螢幕或切到別的 App。</li>
+      <li>電扇、冷氣、伴侶說夢話都可能干擾；隔天聽聽錄音片段就知道準不準。</li>
+      <li>Android 震動要手機不是「勿擾／靜音」模式才會作用。</li>
+    </ul>
+  </section>
+  <p class="foot">「長停頓」只是打呼中間出現 10 秒以上的安靜，不是醫療診斷。如果常出現、白天很累或被說睡覺會憋氣，建議到醫院的睡眠中心檢查。</p>
+</main>
+
+<!-- ===================== 夜間監測畫面 ===================== -->
+<style>
+#night{position:fixed;inset:0;background:#000;color:#d9d6cf;display:flex;flex-direction:column;justify-content:space-between;padding:max(20px,env(safe-area-inset-top)) 22px max(24px,env(safe-area-inset-bottom));transition:opacity .8s;z-index:5}
+#night.dim .fade{opacity:.18}
+#night .fade{transition:opacity .8s}
+#night .top{display:flex;justify-content:space-between;align-items:center;gap:10px;color:#8a8f9c;font-size:14px}
+#night .top .sw{transform:scale(.85)}
+#clock{font-size:clamp(64px,22vw,120px);font-weight:300;text-align:center;letter-spacing:.02em;color:#7d8291;margin:0}
+#nstat{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;text-align:center}
+#nstat b{display:block;font-size:30px;font-weight:700;color:#e8e5de}
+#nstat span{font-size:13px;color:#7d8291}
+.meter{height:10px;border-radius:6px;background:#1a1d24;overflow:hidden;margin:18px 0 6px}
+.meter i{display:block;height:100%;width:0;background:var(--acc);border-radius:6px;transition:width .4s}
+#nnow{font-size:14px;color:#8a8f9c;text-align:center;min-height:1.5em}
+#ntop{font-size:14px;color:#8a8f9c;margin:6px 0 0;padding:0;list-style:none;text-align:center}
+#nwarn{background:#3a1c16;color:#ffcfc4;border-radius:12px;padding:10px 14px;font-size:14px;margin:10px 0 0}
+#btnStop{background:#16181e;border-color:#2a2e38;color:#d9d6cf;width:100%;min-height:54px;font-size:17px}
+.sheet{position:fixed;inset:0;background:#000c;display:grid;place-items:end center;z-index:9;padding:16px}
+.sheet div{background:#16181e;color:#e8e5de;border-radius:20px;padding:22px;width:min(100%,460px)}
+.sheet p{margin:0 0 16px;font-size:18px}
+.sheet button{width:100%;margin-top:10px;min-height:52px;background:#22252d;border-color:#333845;color:inherit}
+.sheet button.pri{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+</style>
+<section id="night" hidden aria-label="監測中">
+  <div class="top fade">
+    <span id="nmode">監測中</span>
+    <label style="display:flex;align-items:center;gap:8px">提醒<input type="checkbox" class="sw" id="alertOn2" aria-label="夜間提醒開關"></label>
+  </div>
+  <div>
+    <p id="clock" class="num">--:--</p>
+    <div id="nstat" class="fade num">
+      <div><b id="nSnore">0</b><span>打呼分鐘</span></div>
+      <div><b id="nEvents">0</b><span>打呼聲</span></div>
+      <div><b id="nPauses">0</b><span>長停頓</span></div>
+    </div>
+    <div class="fade">
+      <div class="meter"><i id="nbar"></i></div>
+      <p id="nnow">正在聽…</p>
+      <ul id="ntop"></ul>
+      <p id="nwarn" hidden></p>
+    </div>
+  </div>
+  <button id="btnStop" class="fade">結束並看報告</button>
+</section>
+<div class="sheet" id="stopSheet" hidden>
+  <div role="dialog" aria-modal="true" aria-labelledby="stopQ">
+    <p id="stopQ">結束今晚的記錄？</p>
+    <button class="pri" id="stopYes">結束並看報告</button>
+    <button id="stopNo">繼續監測</button>
+  </div>
+</div>
+
+<!-- ===================== 報告 ===================== -->
+<style>
+#report{padding-bottom:40px}
+#report .back{margin:18px 0 6px;background:transparent;border-color:transparent;padding:0;color:var(--mute)}
+#rTitle{font-size:clamp(32px,8vw,48px);font-weight:900}
+#rDate{color:var(--mute);margin:6px 0 0}
+.figs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;margin:20px 0}
+.fig{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:14px 16px}
+.fig b{display:block;font-size:34px;font-weight:900;line-height:1.1}
+.fig span{color:var(--mute);font-size:14px}
+.fig.hot b{color:var(--acc)}
+.fig.pz b{color:var(--acc2)}
+.chart{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+.chart h3{font-size:17px;margin-bottom:12px}
+.bars{display:flex;align-items:flex-end;gap:2px;height:150px;border-bottom:1px solid var(--line);position:relative}
+.bars div{flex:1;background:var(--acc);border-radius:3px 3px 0 0;position:relative;min-height:1px}
+.bars div.z{background:var(--line)}
+.bars div.p::after{content:"";position:absolute;left:50%;top:-12px;width:8px;height:8px;margin-left:-4px;border-radius:50%;background:var(--acc2)}
+.axis{display:flex;justify-content:space-between;color:var(--mute);font-size:13px;margin-top:6px}
+.legend{color:var(--mute);font-size:13px;margin:10px 0 0}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;background:var(--acc);margin-right:4px;vertical-align:-1px}
+.legend i.p{background:var(--acc2);border-radius:50%;margin-left:12px}
+#report h2{font-size:20px;margin:28px 0 6px}
+.clip{padding:12px 0;border-top:1px solid var(--line)}
+.clip .h{display:flex;justify-content:space-between;gap:10px;font-size:15px}
+.clip .k{font-weight:700}
+.clip .k.p{color:var(--acc2)}
+.clip audio{width:100%;margin-top:8px;height:44px}
+.note{color:var(--mute);font-size:14px}
+.danger{color:#d9442b;border-color:#d9442b55;background:transparent;margin-top:26px}
+</style>
+<main id="report" class="wrap" hidden>
+  <button class="back" id="btnBack">← 回首頁</button>
+  <h1 id="rTitle"></h1>
+  <p id="rDate" class="num"></p>
+  <div class="figs num" id="rFigs"></div>
+  <div class="chart">
+    <h3>整晚打呼分布（每 10 分鐘）</h3>
+    <div class="bars" id="rBars"></div>
+    <div class="axis num" id="rAxis"></div>
+    <p class="legend"><i></i>打呼秒數<i class="p"></i>出現長停頓</p>
+  </div>
+  <p class="note" id="rInt"></p>
+  <h2>長停頓</h2>
+  <p class="note">打呼中斷後安靜超過 10 秒，接著又打呼。僅供參考，不是診斷。</p>
+  <div id="rPauses"></div>
+  <h2>錄到的片段</h2>
+  <p class="note">音量已自動放大，方便聽清楚。</p>
+  <div id="rClips"></div>
+  <button class="danger" id="btnDel">刪除這一晚的記錄與錄音</button>
+</main>
+
+<script type="module">
+{
+// ========== 常數 ==========
+// MediaPipe 版本固定，避免日後更新改壞；模型是 Google 官方的 YAMNet（521 種聲音，含 Snoring）
+const MP = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-audio@0.10.21';
+const MODEL = 'https://storage.googleapis.com/mediapipe-models/audio_classifier/yamnet/float32/1/yamnet.tflite';
+const SR = 16000;            // 送進模型的取樣率（YAMNet 用 16kHz）
+const RING_SEC = 100;        // 保留最近 100 秒原始聲音，給錄片段用
+const PAUSE_MIN = 10;        // 打呼中間安靜 >= 10 秒才算「長停頓」
+const PAUSE_MAX = 90;        // 超過 90 秒視為已經停止打呼，不算停頓
+const MAX_SNORE_CLIPS = 40, MAX_PAUSE_CLIPS = 20, CLIP_GAP = 120;
+const ZH = {Snoring:'打呼',Snort:'鼻息',Breathing:'呼吸',Gasp:'喘氣',Speech:'說話',Silence:'安靜',Music:'音樂','Mechanical fan':'電扇','Air conditioning':'冷氣',Television:'電視',Cough:'咳嗽',Sneeze:'噴嚏',Wind:'風聲',Rain:'雨聲',Vehicle:'車聲',Car:'車聲',Dog:'狗',Cat:'貓','Inside, small room':'室內',Whispering:'低語','White noise':'白噪音',Static:'雜訊',Hum:'嗡嗡聲',Tick:'滴答',Clock:'時鐘',Animal:'動物',Snicker:'竊笑',Laughter:'笑聲',Sigh:'嘆氣','Throat clearing':'清喉嚨'};
+const $ = s => document.querySelector(s);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pad = n => String(n).padStart(2, '0');
+const hm = ms => { const d = new Date(ms); return pad(d.getHours()) + ':' + pad(d.getMinutes()); };
+const md = ms => { const d = new Date(ms); return (d.getMonth() + 1) + '/' + d.getDate(); };
+const dur = s => s >= 3600 ? Math.floor(s / 3600) + ' 小時 ' + Math.round(s % 3600 / 60) + ' 分' : Math.round(s / 60) + ' 分';
+
+// ========== 設定（存在 localStorage，下次打開會記得）==========
+const DEF = {sens:0.3, alert:false, alertAfter:20, mode:'vibrate', loud:false, delay:20, cooldown:3, clips:true};
+let S;
+try { S = {...DEF, ...JSON.parse(localStorage.getItem('snore.settings') || '{}')}; } catch { S = {...DEF}; }
+const saveS = () => { try { localStorage.setItem('snore.settings', JSON.stringify(S)); } catch {} };
+
+// ========== IndexedDB：每晚統計(nights) + 錄音片段(clips) ==========
+let dbp;
+const db = () => dbp ||= new Promise((res, rej) => {
+  const r = indexedDB.open('snore', 1);
+  r.onupgradeneeded = () => {
+    const d = r.result;
+    d.createObjectStore('nights', {keyPath:'id'});
+    d.createObjectStore('clips', {keyPath:'id', autoIncrement:true}).createIndex('night', 'night');
+  };
+  r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error);
+});
+async function tx(store, mode, fn) {
+  const d = await db();
+  return new Promise((res, rej) => {
+    const t = d.transaction(store, mode), r = fn(t.objectStore(store));
+    let out; if (r) r.onsuccess = () => out = r.result;
+    t.oncomplete = () => res(out); t.onerror = () => rej(t.error);
+  });
+}
+const put = (st, v) => tx(st, 'readwrite', s => s.put(v));
+const getNights = () => tx('nights', 'readonly', s => s.getAll());
+const getNight = id => tx('nights', 'readonly', s => s.get(id));
+const clipsOf = id => tx('clips', 'readonly', s => s.index('night').getAll(id));
+async function delNight(id) {
+  const cs = await clipsOf(id);
+  await tx('clips', 'readwrite', s => { cs.forEach(c => s.delete(c.id)); });
+  await tx('nights', 'readwrite', s => s.delete(id));
+}
+
+// ========== 偵測邏輯（純計算，方便測試）==========
+// 每 1 秒呼叫一次 step()：score=模型判斷為打呼的分數、rms=音量、speech=是否有人說話、t=從開始算的秒數
+class Detector {
+  constructor(o) {
+    this.o = o; this.floor = null; this.hist = []; this.prev = false;
+    this.lastSnore = -1e9; this.gapQuiet = true; this.snTimes = [];
+    this.activeSecs = 0; this.activeRun = 0; this.events = 0; this.bins = []; this.lastAlert = -1e9;
+  }
+  step(t, score, rms, speech) {
+    const o = this.o, dB = 20 * Math.log10(rms + 1e-9);
+    // 環境噪音底線：遇到更小聲就快速往下、平常慢慢往上（用來判斷「安靜」）
+    this.floor = this.floor === null ? dB : dB < this.floor ? this.floor * .7 + dB * .3 : this.floor + .02;
+    const snore = score >= o.sens;
+    // 打呼是一陣一陣的（吸氣時才響），所以「最近 8 秒內有 >= 2 秒打呼」就算正在打呼
+    this.hist.push(snore ? 1 : 0); if (this.hist.length > 8) this.hist.shift();
+    const active = this.hist.reduce((a, b) => a + b, 0) >= 2;
+    const bin = Math.floor(t / 600);
+    while (this.bins.length <= bin) this.bins.push(0);
+    if (active) { this.activeSecs++; this.bins[bin]++; this.activeRun++; } else this.activeRun = 0;
+    if (snore && !this.prev) this.events++;   // 每一聲打呼（前一秒沒打呼、這一秒有）
+    this.prev = snore;
+
+    // 長停頓：打呼 → 安靜 10~90 秒 → 又打呼；且停頓前 30 秒內至少有 3 秒打呼
+    let pause = null;
+    const quiet = !snore && !speech && dB < this.floor + 6;
+    if (snore) {
+      const gap = t - this.lastSnore - 1;
+      const before = this.snTimes.filter(x => x >= this.lastSnore - 30).length;
+      if (gap >= PAUSE_MIN && gap <= PAUSE_MAX && this.gapQuiet && before >= 3) pause = {t: this.lastSnore + 1, dur: gap};
+      this.lastSnore = t; this.gapQuiet = true;
+      this.snTimes.push(t); this.snTimes = this.snTimes.filter(x => x > t - 200);
+    } else if (!quiet && t - this.lastSnore > 2) this.gapQuiet = false; // 打呼尾音 2 秒內不算
+
+    // 提醒：開關打開 + 已過「入睡緩衝」 + 連續打呼夠久 + 距上次提醒夠久
+    let alert = false;
+    if (o.alert && t >= o.delay * 60 && this.activeRun >= o.alertAfter && t - this.lastAlert >= o.cooldown * 60) {
+      alert = true; this.lastAlert = t;
+    }
+    return {snore, active, pause, alert};
+  }
+}
+
+// ========== 錄音片段：WAV 編碼（16kHz 單聲道 16-bit，並自動放大音量）==========
+function wav(f) {
+  const b = new ArrayBuffer(44 + f.length * 2), v = new DataView(b);
+  const w = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+  w(0, 'RIFF'); v.setUint32(4, 36 + f.length * 2, true); w(8, 'WAVE'); w(12, 'fmt ');
+  v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+  v.setUint32(24, SR, true); v.setUint32(28, SR * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+  w(36, 'data'); v.setUint32(40, f.length * 2, true);
+  let pk = 0; for (const x of f) pk = Math.max(pk, Math.abs(x));
+  const g = pk > 0 ? Math.min(.9 / pk, 30) : 1;   // 最多放大 30 倍
+  for (let i = 0; i < f.length; i++) v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, f[i] * g)) * 32767, true);
+  return new Blob([b], {type:'audio/wav'});
+}
+
+// 把手機麥克風的 44.1k/48k 降到 16k（區段平均，順便濾掉高頻）
+function resampler(sr) {
+  const step = sr / SR; let acc = 0, n = 0, idx = 0, next = step;
+  return x => {
+    const out = [];
+    for (let i = 0; i < x.length; i++) {
+      acc += x[i]; n++; idx++;
+      if (idx >= next) { out.push(acc / n); acc = 0; n = 0; next += step; }
+    }
+    return out;
+  };
+}
+
+// ========== AI 模型載入（只載一次）==========
+let clf = null;
+async function loadModel() {
+  if (clf) return clf;
+  const msg = $('#loadmsg');
+  msg.textContent = '載入 AI 聲音模型中…（第一次需要下載，請稍候）';
+  const {FilesetResolver, AudioClassifier} = await import(MP + '/audio_bundle.mjs');
+  const files = await FilesetResolver.forAudioTasks(MP + '/wasm');
+  clf = await AudioClassifier.createFromOptions(files, {baseOptions:{modelAssetPath: MODEL}, maxResults: -1});
+  msg.textContent = '';
+  return clf;
+}
+
+// ========== 監測流程 ==========
+let A = null;   // 正在監測時的所有狀態
+
+async function start(trial) {
+  if (A) return;
+  const msg = $('#loadmsg');
+  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+    msg.textContent = '這個網址不能用麥克風。請用 https:// 開頭的網址（例如 GitHub Pages）打開。'; return;
+  }
+  let stream, model;
+  try {
+    msg.textContent = '請允許使用麥克風…';
+    // 關掉手機的回音消除／降噪／自動增益，不然打呼聲會被當雜音壓掉
+    stream = await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:false, noiseSuppression:false, autoGainControl:false, channelCount:1}});
+  } catch (e) { msg.textContent = '沒有拿到麥克風權限。請到 Chrome 網址列左邊的設定允許「麥克風」後再試一次。'; return; }
+  try { model = await loadModel(); }
+  catch (e) { stream.getTracks().forEach(t => t.stop()); msg.textContent = 'AI 模型下載失敗，請確認網路後再試一次。（' + (e?.message || e) + '）'; return; }
+
+  const ctx = new AudioContext();
+  await ctx.resume();
+  const now = Date.now();
+  A = {
+    trial, stream, ctx, model, start: now, frame: new Float32Array(SR), fi: 0,
+    ring: new Float32Array(RING_SEC * SR), total: 0, fcount: 0, offset: 0,
+    det: new Detector(S), rec: null, lastClipT: -1e9, snoreClips: 0, pauseClips: 0,
+    muteUntil: -1, lastScore: 0, pending: null, dirty: 0, touch: Date.now(),
+    night: {id: now, start: now, end: now, secs: 0, snoreSecs: 0, events: 0, bins: [], pauses: [], alerts: [], interrupts: [], sens: S.sens},
+  };
+  const src = ctx.createMediaStreamSource(stream);
+  const proc = ctx.createScriptProcessor(4096, 1, 1);
+  const mute = ctx.createGain(); mute.gain.value = 0;   // 不讓麥克風聲音從喇叭放出來
+  src.connect(proc); proc.connect(mute); mute.connect(ctx.destination);
+  const rs = resampler(ctx.sampleRate);
+  proc.onaudioprocess = e => { if (A) feed(rs(e.inputBuffer.getChannelData(0))); };
+  A.nodes = [src, proc, mute];
+
+  msg.textContent = '';
+  $('#home').hidden = true; $('#report').hidden = true; $('#night').hidden = false;
+  $('#nmode').textContent = trial ? '試聽模式・不存檔' : '監測中・' + hm(now) + ' 開始';
+  $('#alertOn2').checked = S.alert;
+  $('#ntop').hidden = !trial;
+  await wakeLock();
+  if (!A.wl) warn('這支手機不支援「螢幕常亮」，請到設定把自動鎖定時間調到最長，或監測時不要讓螢幕關閉。');
+  if (!trial) await put('nights', A.night);
+  tick(); A.clock = setInterval(tick, 10000);
+}
+
+async function wakeLock() {
+  try { A.wl = await navigator.wakeLock.request('screen'); } catch { A.wl = null; }
+}
+document.addEventListener('visibilitychange', () => {
+  if (A && document.visibilityState === 'visible') { wakeLock(); A.ctx.resume(); }
+});
+
+function feed(chunk) {
+  const L = A.ring.length;
+  for (let i = 0; i < chunk.length; i++) {
+    const v = chunk[i];
+    A.frame[A.fi++] = v; A.ring[A.total % L] = v; A.total++;
+    if (A.fi === SR) { A.fi = 0; frame(A.frame.slice()); if (!A) return; }
+  }
+}
+
+// 每 1 秒聲音跑一次
+function frame(f) {
+  // 用「實際經過時間」：如果手機中途把網頁暫停，會記成一段中斷
+  const expect = A.start + A.offset + A.fcount * 1000;
+  const lag = Date.now() - expect;
+  if (lag > 8000) { A.night.interrupts.push({t: A.fcount + A.offset / 1000, dur: Math.round(lag / 1000)}); A.offset += lag; warn('監測曾中斷約 ' + Math.round(lag / 1000) + ' 秒（螢幕關了或切到別的 App）。'); }
+  const t = A.fcount + Math.round(A.offset / 1000);
+  A.fcount++;
+
+  let s2 = 0; for (let i = 0; i < f.length; i++) s2 += f[i] * f[i];
+  const rms = Math.sqrt(s2 / f.length);
+  let score = 0, speech = 0, top = [];
+  try {
+    const r = A.model.classify(f, SR);
+    for (const res of r) {
+      const cats = res.classifications[0].categories;
+      for (const c of cats) {
+        if (c.categoryName === 'Snoring') score = Math.max(score, c.score);
+        if (c.categoryName === 'Speech') speech = Math.max(speech, c.score);
+      }
+      if (!top.length) top = cats.slice(0, 3);
+    }
+  } catch (e) { console.warn(e); }
+  // 提醒聲響的那幾秒，麥克風會聽到自己的提醒音：沿用前一秒的分數
+  if (t < A.muteUntil) { score = A.lastScore; speech = 1; }
+  A.lastScore = score;
+
+  const r = A.det.step(t, score, rms, speech > .5);
+  const N = A.night;
+  N.secs = t + 1; N.end = Date.now(); N.snoreSecs = A.det.activeSecs; N.events = A.det.events; N.bins = A.det.bins.slice();
+
+  // 提醒是否有效：提醒後 2 分鐘內打呼停了幾秒
+  if (A.pending) {
+    if (!r.active) { A.pending.stop = t - A.pending.t; A.pending = null; }
+    else if (t - A.pending.t > 120) A.pending = null;
+  }
+  if (r.alert) { doAlert(); const a = {t, stop: null}; N.alerts.push(a); A.pending = a; A.muteUntil = t + 3; }
+
+  if (r.pause) {
+    N.pauses.push(r.pause);
+    if (!A.trial && S.clips && A.pauseClips < MAX_PAUSE_CLIPS) {
+      // 從停頓前 4 秒錄到現在（含又開始打呼的那一聲）
+      const from = Math.max(A.total - (r.pause.dur + 6) * SR, A.total - (RING_SEC - 1) * SR);
+      saveClip('pause', from, t - Math.round((A.total - from) / SR) + 1, r.pause.t);
+      A.pauseClips++;
+    }
+  }
+
+  // 打呼片段：前面多留 2 秒，打呼停 3 秒或滿 12 秒就收
+  if (A.rec) {
+    A.rec.left--; A.rec.len++;
+    if (r.snore) A.rec.left = 3;
+    if (A.rec.left <= 0 || A.rec.len >= 12) { saveClip('snore', A.rec.from, A.rec.t); A.rec = null; }
+  } else if (r.snore && !A.trial && S.clips && A.snoreClips < MAX_SNORE_CLIPS && t - A.lastClipT >= CLIP_GAP) {
+    A.rec = {from: Math.max(0, A.total - 3 * SR), t: t - 2, left: 3, len: 1};
+    A.lastClipT = t; A.snoreClips++;
+  }
+
+  ui(score, top, r);
+  if (!A.trial && ++A.dirty >= 30) { A.dirty = 0; put('nights', N).catch(() => {}); }
+}
+
+function saveClip(kind, from, t, pauseAt) {
+  const n = A.total - from, L = A.ring.length, out = new Float32Array(n);
+  for (let i = 0; i < n; i++) out[i] = A.ring[(from + i) % L];
+  put('clips', {night: A.night.id, kind, t, dur: Math.round(n / SR), pt: pauseAt ?? null, blob: wav(out)}).catch(() => {});
+}
+
+function doAlert() {
+  if (S.mode !== 'sound' && navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 500]);
+  if (S.mode !== 'vibrate') {
+    // 兩聲叮咚：輕聲 or 大聲
+    const c = A.ctx, vol = S.loud ? .9 : .12;
+    [[660, 0], [880, .45]].forEach(([hz, at]) => {
+      const o = c.createOscillator(), g = c.createGain(), t0 = c.currentTime + at;
+      o.frequency.value = hz; g.gain.setValueAtTime(0, t0);
+      g.gain.linearRampToValueAtTime(vol, t0 + .04); g.gain.exponentialRampToValueAtTime(.001, t0 + .9);
+      o.connect(g); g.connect(c.destination); o.start(t0); o.stop(t0 + 1);
+    });
+  }
+}
+
+function ui(score, top, r) {
+  const N = A.night;
+  $('#nSnore').textContent = Math.round(N.snoreSecs / 60);
+  $('#nEvents').textContent = N.events;
+  $('#nPauses').textContent = N.pauses.length;
+  $('#nbar').style.width = Math.round(Math.min(1, score / Math.max(S.sens * 2, .01)) * 100) + '%';
+  $('#nnow').textContent = r.active ? '偵測到打呼' : '正在聽…';
+  if (A.trial) $('#ntop').innerHTML = top.map(c => '<li>' + esc(ZH[c.categoryName] || c.categoryName) + ' ' + Math.round(c.score * 100) + '%</li>').join('')
+    + '<li>打呼分數 ' + Math.round(score * 100) + '%（門檻 ' + Math.round(S.sens * 100) + '%）</li>';
+}
+function tick() { if (A) $('#clock').textContent = hm(Date.now()); }
+function warn(t) { const w = $('#nwarn'); w.textContent = t; w.hidden = false; }
+
+async function stop() {
+  if (!A) return;
+  const a = A; A = null;
+  clearInterval(a.clock);
+  a.stream.getTracks().forEach(t => t.stop());
+  a.nodes.forEach(n => n.disconnect());
+  try { a.wl?.release(); } catch {}
+  await a.ctx.close().catch(() => {});
+  $('#night').hidden = true; $('#nwarn').hidden = true;
+  if (a.trial) { showHome(); return; }
+  // 正在錄的片段先存起來
+  if (a.rec) { A = a; saveClip('snore', a.rec.from, a.rec.t); A = null; }
+  a.night.end = Date.now();
+  await put('nights', a.night);
+  showReport(a.night.id);
+}
+
+// ========== 夜間畫面：30 秒沒碰就變暗，碰一下亮回來 ==========
+const night = $('#night');
+setInterval(() => { if (A && Date.now() - A.touch > 30000) night.classList.add('dim'); }, 5000);
+night.addEventListener('pointerdown', () => { if (A) A.touch = Date.now(); night.classList.remove('dim'); }, true);
+$('#btnStop').onclick = () => { if (!night.classList.contains('dim')) $('#stopSheet').hidden = false; };
+$('#stopNo').onclick = () => $('#stopSheet').hidden = true;
+$('#stopYes').onclick = () => { $('#stopSheet').hidden = true; stop(); };
+
+// ========== 首頁 ==========
+$('#btnStart').onclick = () => start(false);
+$('#btnTrial').onclick = () => start(true);
+
+function alertSummary() {
+  const m = {vibrate:'震動', sound:'響鈴', both:'震動＋響鈴'}[S.mode];
+  $('#alertSum').textContent = S.alert
+    ? '連續打呼 ' + (S.alertAfter >= 60 ? S.alertAfter / 60 + ' 分鐘' : S.alertAfter + ' 秒') + '時' + m + (S.delay ? '・開始 ' + S.delay + ' 分鐘後才啟用' : '')
+    : '目前關閉，只記錄不打擾';
+}
+function setAlert(on) { S.alert = on; saveS(); $('#alertOn').checked = on; $('#alertOn2').checked = on; alertSummary(); }
+$('#alertOn').onchange = e => setAlert(e.target.checked);
+$('#alertOn2').onchange = e => setAlert(e.target.checked);   // 半夜也能隨時切換
+
+const bind = (id, key, conv) => {
+  const el = $('#' + id);
+  if (el.type === 'checkbox') el.checked = !!S[key]; else el.value = String(conv === Boolean ? (S[key] ? 1 : 0) : S[key]);
+  el.oninput = el.onchange = () => {
+    S[key] = el.type === 'checkbox' ? el.checked : conv === Boolean ? el.value === '1' : conv(el.value);
+    saveS(); alertSummary(); $('#sensOut').textContent = Math.round(S.sens * 100) + '%';
+  };
+};
+bind('sens', 'sens', Number); bind('alertAfter', 'alertAfter', Number); bind('mode', 'mode', String);
+bind('loud', 'loud', Boolean); bind('delay', 'delay', Number); bind('cooldown', 'cooldown', Number); bind('clips', 'clips');
+$('#sensOut').textContent = Math.round(S.sens * 100) + '%';
+$('#alertOn').checked = S.alert;
+alertSummary();
+
+async function showHome() {
+  $('#report').hidden = true; $('#home').hidden = false;
+  let ns = [];
+  try { ns = (await getNights()).filter(n => n.secs > 0).sort((a, b) => b.start - a.start); } catch {}
+  $('#nights').innerHTML = ns.length ? ns.map(n => {
+    const p = n.secs ? Math.round(n.snoreSecs / n.secs * 100) : 0;
+    return '<div class="night"><button class="open" data-id="' + n.id + '"><div class="d">' + md(n.start) + ' ' + hm(n.start) + ' – ' + hm(n.end) + '</div>'
+      + '<div class="m">記錄 ' + dur(n.secs) + '・打呼 ' + dur(n.snoreSecs) + '・長停頓 ' + n.pauses.length + ' 次</div></button>'
+      + '<div class="pct num">' + p + '%</div></div>';
+  }).join('') : '<p class="empty">還沒有記錄。今晚睡前按上面的按鈕開始吧。</p>';
+  document.querySelectorAll('#nights .open').forEach(b => b.onclick = () => showReport(Number(b.dataset.id)));
+  window.scrollTo(0, 0);
+}
+
+// ========== 報告 ==========
+let urls = [];
+async function showReport(id) {
+  const n = await getNight(id); if (!n) return showHome();
+  urls.forEach(u => URL.revokeObjectURL(u)); urls = [];
+  $('#home').hidden = true; $('#report').hidden = false; window.scrollTo(0, 0);
+  const p = n.secs ? Math.round(n.snoreSecs / n.secs * 100) : 0;
+  $('#rTitle').textContent = n.snoreSecs < 60 ? '幾乎沒有打呼' : '打呼約占 ' + p + '% 的時間';
+  $('#rDate').textContent = md(n.start) + ' ' + hm(n.start) + ' – ' + md(n.end) + ' ' + hm(n.end) + '・記錄 ' + dur(n.secs);
+  const longest = n.pauses.reduce((m, x) => Math.max(m, x.dur), 0);
+  const eff = n.alerts.filter(a => a.stop !== null).length;
+  const figs = [
+    ['hot', dur(n.snoreSecs), '打呼時間'],
+    ['', n.events, '打呼聲（次）'],
+    ['pz', n.pauses.length, '長停頓（次）'],
+    ['pz', longest ? longest + ' 秒' : '—', '最長停頓'],
+  ];
+  if (n.alerts.length) figs.push(['', n.alerts.length, '提醒次數'], ['', eff + ' / ' + n.alerts.length, '提醒後 2 分鐘內停止打呼']);
+  $('#rFigs').innerHTML = figs.map(([c, v, l]) => '<div class="fig ' + c + '"><b>' + esc(v) + '</b><span>' + l + '</span></div>').join('');
+
+  // 長條圖：每 10 分鐘一根，高度 = 該段打呼秒數（滿格 600 秒）
+  const nb = Math.max(1, Math.ceil(n.secs / 600)), bins = Array.from({length: nb}, (_, i) => n.bins[i] || 0);
+  const pz = new Set(n.pauses.map(x => Math.floor(x.t / 600)));
+  const mx = Math.max(60, ...bins);
+  $('#rBars').innerHTML = bins.map((v, i) => '<div class="' + (v ? '' : 'z') + (pz.has(i) ? ' p' : '') + '" style="height:' + Math.max(1, v / mx * 100) + '%" title="' + hm(n.start + i * 600000) + ' 打呼 ' + Math.round(v / 60) + ' 分"></div>').join('');
+  const ticks = 4, ax = [];
+  for (let i = 0; i <= ticks; i++) ax.push('<span>' + hm(n.start + n.secs * 1000 * i / ticks) + '</span>');
+  $('#rAxis').innerHTML = ax.join('');
+  const it = n.interrupts.reduce((a, x) => a + x.dur, 0);
+  $('#rInt').textContent = it ? '這一晚監測中斷過 ' + n.interrupts.length + ' 次、共約 ' + dur(it) + '（螢幕關閉或切到別的 App），那段時間沒有資料。' : '';
+
+  const clips = await clipsOf(id);
+  const pclip = new Map(clips.filter(c => c.kind === 'pause').map(c => [c.pt, c]));
+  $('#rPauses').innerHTML = n.pauses.length ? n.pauses.map(x => {
+    const c = pclip.get(x.t);
+    return '<div class="clip"><div class="h"><span class="k p">' + hm(n.start + x.t * 1000) + '</span><span class="num">停了 ' + x.dur + ' 秒</span></div>' + (c ? audio(c) : '') + '</div>';
+  }).join('') : '<p class="empty">這一晚沒有偵測到長停頓。</p>';
+  const sc = clips.filter(c => c.kind === 'snore').sort((a, b) => a.t - b.t);
+  $('#rClips').innerHTML = sc.length ? sc.map(c => '<div class="clip"><div class="h"><span class="k">' + hm(n.start + c.t * 1000) + '</span><span class="num">' + c.dur + ' 秒</span></div>' + audio(c) + '</div>').join('')
+    : '<p class="empty">沒有錄到打呼片段。</p>';
+  $('#btnDel').onclick = async () => { $('#btnDel').textContent = '再按一次確定刪除'; $('#btnDel').onclick = async () => { await delNight(id); showHome(); }; };
+  $('#btnDel').textContent = '刪除這一晚的記錄與錄音';
+}
+function audio(c) { const u = URL.createObjectURL(c.blob); urls.push(u); return '<audio controls preload="none" src="' + u + '"></audio>'; }
+$('#btnBack').onclick = showHome;
+
+// 測試用：讓自動測試可以直接餵聲音、換模型（一般使用不會用到）
+window.__snore = {feed: x => A && feed(x), state: () => A, Detector, wav};
+showHome();
+}
+</script>
+</body>
+</html>
